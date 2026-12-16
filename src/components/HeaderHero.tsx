@@ -1,5 +1,6 @@
 import { KeyRound, Lock, LockOpen } from 'lucide-react';
 import { STS_LOGO_DATA_URI } from '../data/equipmentData';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface HeaderHeroProps {
   isAdminUnlocked: boolean;
@@ -22,7 +23,9 @@ export function HeaderHero({
             className="block h-12 sm:h-16 w-auto"
           />
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center justify-end gap-2 shrink-0">
+            <PWAInstallButton />
+
             <button
               type="button"
               onClick={onOpenSecurityModal}

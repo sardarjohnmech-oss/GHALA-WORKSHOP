@@ -1,0 +1,130 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="stsBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0a5c16" />
+      <stop offset="55%" stop-color="#108820" />
+      <stop offset="100%" stop-color="#2f9e86" />
+    </linearGradient>
+    <linearGradient id="shieldGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#108820" />
+      <stop offset="100%" stop-color="#0a5c16" />
+    </linearGradient>
+    <filter id="cardShadow" x="-10%" y="-10%" width="124%" height="126%">
+      <feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#04290a" flood-opacity="0.34" />
+    </filter>
+    <filter id="shieldShadow" x="-18%" y="-18%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="6" stdDeviation="7" flood-color="#04290a" flood-opacity="0.32" />
+    </filter>
+  </defs>
+
+  <!-- Rounded squircle app icon base matching STS Workshop gradient -->
+  <rect x="16" y="16" width="480" height="480" rx="112" fill="url(#stsBg)" />
+  <rect
+    x="19"
+    y="19"
+    width="474"
+    height="474"
+    rx="109"
+    fill="none"
+    stroke="#ffffff"
+    stroke-opacity="0.22"
+    stroke-width="4"
+  />
+
+  <!-- White Equipment Plaque Card -->
+  <g filter="url(#cardShadow)">
+    <rect x="88" y="88" width="336" height="336" rx="54" fill="#ffffff" />
+  </g>
+  <rect
+    x="100"
+    y="100"
+    width="312"
+    height="312"
+    rx="44"
+    fill="none"
+    stroke="#108820"
+    stroke-opacity="0.18"
+    stroke-width="4"
+  />
+
+  <!-- QR Finder Patterns -->
+  <!-- Top-Left Finder -->
+  <rect x="128" y="128" width="76" height="76" rx="14" fill="#0a5c16" />
+  <rect x="140" y="140" width="52" height="52" rx="8" fill="#ffffff" />
+  <rect x="152" y="152" width="28" height="28" rx="4" fill="#0a5c16" />
+
+  <!-- Top-Right Finder -->
+  <rect x="308" y="128" width="76" height="76" rx="14" fill="#0a5c16" />
+  <rect x="320" y="140" width="52" height="52" rx="8" fill="#ffffff" />
+  <rect x="332" y="152" width="28" height="28" rx="4" fill="#0a5c16" />
+
+  <!-- Bottom-Left Finder -->
+  <rect x="128" y="308" width="76" height="76" rx="14" fill="#0a5c16" />
+  <rect x="140" y="320" width="52" height="52" rx="8" fill="#ffffff" />
+  <rect x="152" y="332" width="28" height="28" rx="4" fill="#0a5c16" />
+
+  <!-- Crisp QR Data Modules -->
+  <g fill="#0a5c16">
+    <rect x="224" y="128" width="20" height="20" rx="4" />
+    <rect x="268" y="128" width="20" height="20" rx="4" />
+    <rect x="246" y="152" width="20" height="20" rx="4" />
+    <rect x="224" y="176" width="20" height="20" rx="4" />
+    <rect x="268" y="176" width="20" height="20" rx="4" />
+
+    <rect x="128" y="224" width="20" height="20" rx="4" />
+    <rect x="128" y="268" width="20" height="20" rx="4" />
+    <rect x="364" y="224" width="20" height="20" rx="4" />
+    <rect x="364" y="268" width="20" height="20" rx="4" />
+
+    <rect x="224" y="316" width="20" height="20" rx="4" />
+    <rect x="268" y="316" width="20" height="20" rx="4" />
+    <rect x="246" y="340" width="20" height="20" rx="4" />
+    <rect x="224" y="364" width="20" height="20" rx="4" />
+    <rect x="268" y="364" width="20" height="20" rx="4" />
+  </g>
+
+  <!-- STS Monogram Center Badge -->
+  <rect
+    x="162"
+    y="214"
+    width="188"
+    height="84"
+    rx="20"
+    fill="#eef6f0"
+    stroke="#108820"
+    stroke-width="4"
+  />
+  <g
+    fill="none"
+    stroke="#0a5c16"
+    stroke-width="11"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  >
+    <!-- S -->
+    <path d="M 213 238 C 207 232, 183 232, 182 244 C 181 255, 214 256, 214 268 C 214 280, 187 280, 180 273" />
+    <!-- T -->
+    <path d="M 236 234 H 276 M 256 234 V 278" />
+    <!-- S -->
+    <path d="M 332 238 C 326 232, 302 232, 301 244 C 300 255, 333 256, 333 268 C 333 280, 306 280, 299 273" />
+  </g>
+
+  <!-- Verified Certificate Shield Badge -->
+  <g filter="url(#shieldShadow)">
+    <path
+      d="M 378 302 L 434 324 V 366 C 434 402 409 428 378 440 C 347 428 322 402 322 366 V 324 Z"
+      fill="url(#shieldGrad)"
+      stroke="#ffffff"
+      stroke-width="12"
+      stroke-linejoin="round"
+    />
+    <path
+      d="M 354 368 L 371 385 L 404 349"
+      fill="none"
+      stroke="#ffffff"
+      stroke-width="12"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    />
+  </g>
+</svg>

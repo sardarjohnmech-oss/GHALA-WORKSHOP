@@ -16,6 +16,7 @@ import {
 } from './components/FilterToolbar';
 import { HeaderHero } from './components/HeaderHero';
 import { KpiTiles } from './components/KpiTiles';
+import { OfflineIndicator } from './components/PWAInstallButton';
 import { SearchBar } from './components/SearchBar';
 import { SecurityKeyModal } from './components/SecurityKeyModal';
 import { EQUIPMENT_DATA } from './data/equipmentData';
@@ -358,6 +359,8 @@ export default function App() {
         onLock={handleLockAdmin}
         onClose={() => setIsSecurityModalOpen(false)}
       />
+
+      <OfflineIndicator />
     </>
   );
 }
