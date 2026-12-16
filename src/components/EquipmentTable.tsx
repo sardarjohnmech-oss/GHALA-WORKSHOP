@@ -1,3 +1,4 @@
+import { Pencil, Trash2 } from 'lucide-react';
 import type { CertStatus, EvaluatedEquipment } from '../types/equipment';
 import {
   CERT_KEYS,
@@ -14,32 +15,45 @@ const DATE_TEXT_COLOR: Record<Exclude<CertStatus, 'none'>, string> = {
 
 interface EquipmentTableProps {
   rows: EvaluatedEquipment[];
+  isAdminUnlocked: boolean;
   onSelect: (item: EvaluatedEquipment) => void;
+  onEdit: (item: EvaluatedEquipment) => void;
+  onDelete: (item: EvaluatedEquipment) => void;
   onResetFilters: () => void;
 }
 
 export function EquipmentTable({
   rows,
+  isAdminUnlocked,
   onSelect,
+  onEdit,
+  onDelete,
   onResetFilters,
 }: EquipmentTableProps) {
+  const headings = [
+    'QR',
+    'Sl.',
+    'Eqpt. No.',
+    'Description',
+    'Location',
+    'TPI-EXP',
+    'MPI-EXP',
+    'CALI 1-EXP',
+    'CALI 2-EXP',
+    'Status',
+    ...(isAdminUnlocked ? ['Actions'] : []),
+  ];
+
   return (
     <div className="bg-white rounded-xl shadow-[0_6px_20px_rgba(10,92,22,0.125)] overflow-x-auto">
-      <table className="border-collapse w-full min-w-[980px]">
+      <table
+        className={`border-collapse w-full ${
+          isAdminUnlocked ? 'min-w-[1060px]' : 'min-w-[980px]'
+        }`}
+      >
         <thead>
           <tr>
-            {[
-              'QR',
-              'Sl.',
-              'Eqpt. No.',
-              'Description',
-              'Location',
-              'TPI-EXP',
-              'MPI-EXP',
-              'CALI 1-EXP',
-              'CALI 2-EXP',
-              'Status',
-            ].map((heading) => (
+            {headings.map((heading) => (
               <th
                 key={heading}
                 scope="col"
@@ -118,6 +132,34 @@ export function EquipmentTable({
                 <td className="px-3 py-[9px] border-t border-[#cfe3d5] align-middle">
                   <StatusPill status={status} />
                 </td>
+                {isAdminUnlocked && (
+                  <td
+                    className="px-3 py-[9px] border-t border-[#cfe3d5] align-middle whitespace-nowrap"
+                    onClick={(e) => e.stopPropagation()}
+                    onKeyDown={(e) => e.stopPropagation()}
+                  >
+                    <div className="inline-flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => onEdit(entry)}
+                        aria-label={`Edit ${item.no}`}
+                        title="Edit equipment"
+                        className="inline-flex items-center justify-center w-8 h-8 cursor-pointer bg-white hover:bg-[#e1f4e5] text-[#0a5c16] rounded-md border border-[#cfe3d5] hover:border-[#108820] transition-colors"
+                      >
+                        <Pencil className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onDelete(entry)}
+                        aria-label={`Delete ${item.no}`}
+                        title="Delete equipment"
+                        className="inline-flex items-center justify-center w-8 h-8 cursor-pointer bg-white hover:bg-[#fde6e6] text-[#c62828] rounded-md border border-[#cfe3d5] hover:border-[#c62828] transition-colors"
+                      >
+                        <Trash2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      </button>
+                    </div>
+                  </td>
+                )}
               </tr>
             );
           })}

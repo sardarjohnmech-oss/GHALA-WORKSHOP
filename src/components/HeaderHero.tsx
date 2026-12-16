@@ -1,15 +1,64 @@
+import { KeyRound, Lock, LockOpen } from 'lucide-react';
 import { STS_LOGO_DATA_URI } from '../data/equipmentData';
 
-export function HeaderHero() {
+interface HeaderHeroProps {
+  isAdminUnlocked: boolean;
+  onOpenSecurityModal: () => void;
+  onLockAdmin: () => void;
+}
+
+export function HeaderHero({
+  isAdminUnlocked,
+  onOpenSecurityModal,
+  onLockAdmin,
+}: HeaderHeroProps) {
   return (
     <>
       <header className="bg-white border-b-[5px] border-[#108820] shadow-[0_2px_14px_rgba(10,92,22,0.13)]">
-        <div className="w-full px-5 sm:px-8 py-2.5">
+        <div className="w-full px-5 sm:px-8 py-2.5 flex items-center justify-between gap-4">
           <img
             src={STS_LOGO_DATA_URI}
             alt="STS — Special Technical Services L.L.C."
             className="block h-12 sm:h-16 w-auto"
           />
+
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={onOpenSecurityModal}
+              aria-label={isAdminUnlocked ? 'Security key settings' : 'Security Key'}
+              title={
+                isAdminUnlocked
+                  ? 'Security Key unlocked — manage key'
+                  : 'Click and enter Security Key to unlock Import, Edit & Delete'
+              }
+              className={`inline-flex items-center gap-1.5 text-[0.84rem] font-semibold cursor-pointer px-3 py-2 rounded-lg border transition-colors ${
+                isAdminUnlocked
+                  ? 'bg-[#e1f4e5] border-[#108820] text-[#0a5c16] hover:bg-[#d2eed8]'
+                  : 'bg-white border-[#cfe3d5] text-[#506357] hover:border-[#108820] hover:text-[#0a5c16]'
+              }`}
+            >
+              {isAdminUnlocked ? (
+                <LockOpen className="w-4 h-4 shrink-0" aria-hidden="true" />
+              ) : (
+                <KeyRound className="w-4 h-4 shrink-0" aria-hidden="true" />
+              )}
+              <span>{isAdminUnlocked ? 'Unlocked' : 'Security Key'}</span>
+            </button>
+
+            {isAdminUnlocked && (
+              <button
+                type="button"
+                onClick={onLockAdmin}
+                aria-label="Lock admin controls"
+                title="Lock and hide Import, Edit & Delete"
+                className="inline-flex items-center gap-1.5 text-[0.84rem] font-semibold cursor-pointer px-3 py-2 rounded-lg border border-[#cfe3d5] bg-white text-[#506357] hover:border-[#c62828] hover:text-[#c62828] transition-colors"
+              >
+                <Lock className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>Lock</span>
+              </button>
+            )}
+          </div>
         </div>
       </header>
 

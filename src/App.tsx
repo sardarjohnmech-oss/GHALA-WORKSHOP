@@ -5,6 +5,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AnalyticsPanels } from './components/AnalyticsPanels';
+import { DeleteConfirmModal } from './components/DeleteConfirmModal';
+import { EquipmentEditModal } from './components/EquipmentEditModal';
 import { EquipmentModal } from './components/EquipmentModal';
 import { EquipmentTable } from './components/EquipmentTable';
 import {
@@ -15,27 +17,26 @@ import {
 import { HeaderHero } from './components/HeaderHero';
 import { KpiTiles } from './components/KpiTiles';
 import { SearchBar } from './components/SearchBar';
+import { SecurityKeyModal } from './components/SecurityKeyModal';
 import { EQUIPMENT_DATA } from './data/equipmentData';
 import type { EquipmentRecord, ExpiryWindow, FilterState } from './types/equipment';
 import {
   downloadEquipmentCsv,
   evaluateBaseList,
-  sortEvaluatedList,
+  getUniqueYears,
+  mergeEquipmentRecords,
 } from './utils/certificateUtils';
 import { parseEquipmentExcelFile } from './utils/excelImport';
 import { decodeQrUrlFromDataUri, lookupBundledLink } from './utils/qrDecoder';
-import {
-  clearImportedDataset,
-  loadImportedDataset,
-  saveImportedDataset,
-} from './utils/storage';
+import { loadImportedDataset, saveImportedDataset } from './utils/storage';
 
 const DEFAULT_FILTERS: FilterState = {
   q: '',
   status: '',
   cert: '',
   loc: '',
-  sort: 'sl',
+  year: '',
+  month: '',
 };
 
 export default function App() {
@@ -47,6 +48,34 @@ export default function App() {
   const [filters, setFilters] = useState<FilterState>(DEFAULT_FILTERS);
   const [windowDays, setWindowDays] = useState<ExpiryWindow>(30);
   const [selectedItem, setSelectedItem] = useState<EquipmentRecord | null>(null);
+  const [editingIndex, setEditingIndex] = useState<number | null>(null);
+  const [deletingIndex, setDeletingIndex] = useState<number | null>(null);
+  const [isAdminUnlocked, setIsAdminUnlocked] = useState(false);
+  const [isSecurityModalOpen, setIsSecurityModalOpen] = useState(false);
+
+  const handleLockAdmin = useCallback(() => {
+    setIsAdminUnlocked(false);
+    setEditingIndex(null);
+    setDeletingIndex(null);
+  }, []);
+
+  const persistRecords = useCallback(
+    async (nextRecords: EquipmentRecord[], fileNameOverride?: string) => {
+      const meta: ImportedSheetMeta = {
+        fileName:
+          fileNameOverride || importedMeta?.fileName || 'Workshop Certificates Table',
+        importedAt: new Date().toISOString(),
+        qrCount: nextRecords.filter((r) => Boolean(r.qr)).length,
+      };
+      setImportedMeta(meta);
+      await saveImportedDataset({
+        records: nextRecords,
+        ...meta,
+      });
+      return meta;
+    },
+    [importedMeta?.fileName]
+  );
 
   useEffect(() => {
     let active = true;
@@ -98,6 +127,8 @@ export default function App() {
     [records]
   );
 
+  const uniqueYears = useMemo(() => getUniqueYears(records), [records]);
+
   const baseList = useMemo(
     () => evaluateBaseList(records, filters, windowDays),
     [records, filters, windowDays]
@@ -113,12 +144,11 @@ export default function App() {
     return summary;
   }, [baseList]);
 
-  const filteredAndSortedList = useMemo(() => {
-    const statusFiltered = filters.status
+  const filteredList = useMemo(() => {
+    return filters.status
       ? baseList.filter((entry) => entry.status === filters.status)
       : baseList;
-    return sortEvaluatedList(statusFiltered, filters.sort);
-  }, [baseList, filters.status, filters.sort]);
+  }, [baseList, filters.status]);
 
   const handleFilterChange = useCallback(
     <K extends keyof FilterState>(key: K, value: FilterState[K]) => {
@@ -133,43 +163,44 @@ export default function App() {
   }, []);
 
   const handleDownloadCsv = useCallback(() => {
-    downloadEquipmentCsv(filteredAndSortedList);
-  }, [filteredAndSortedList]);
+    downloadEquipmentCsv(filteredList);
+  }, [filteredList]);
 
-  const handleImportFile = useCallback(async (file: File) => {
-    setIsImporting(true);
-    setImportNotice(null);
-    try {
-      const result = await parseEquipmentExcelFile(file);
-      const meta: ImportedSheetMeta = {
-        fileName: file.name,
-        importedAt: new Date().toISOString(),
-        qrCount: result.qrCount,
-      };
-      await saveImportedDataset({
-        records: result.records,
-        ...meta,
-      });
-      setRecords(result.records);
-      setImportedMeta(meta);
-      setFilters(DEFAULT_FILTERS);
-      setSelectedItem(null);
-      setImportNotice({
-        type: 'success',
-        message: `Imported and saved ${result.records.length} equipment rows (${result.qrCount} original QR images) from "${file.name}".`,
-      });
-    } catch (error) {
-      setImportNotice({
-        type: 'error',
-        message:
-          error instanceof Error
-            ? error.message
-            : 'Unable to import the selected Excel file.',
-      });
-    } finally {
-      setIsImporting(false);
-    }
-  }, []);
+  const handleImportFile = useCallback(
+    async (file: File) => {
+      if (!isAdminUnlocked) return;
+      setIsImporting(true);
+      setImportNotice(null);
+      try {
+        const result = await parseEquipmentExcelFile(file);
+        const { merged, updatedCount, addedCount } = mergeEquipmentRecords(
+          records,
+          result.records,
+          result.presentColumns
+        );
+        await persistRecords(merged, file.name);
+        setRecords(merged);
+        setSelectedItem(null);
+        setEditingIndex(null);
+        setDeletingIndex(null);
+        setImportNotice({
+          type: 'success',
+          message: `Saved "${file.name}": updated ${updatedCount} existing and added ${addedCount} new fleet items (${merged.length} total).`,
+        });
+      } catch (error) {
+        setImportNotice({
+          type: 'error',
+          message:
+            error instanceof Error
+              ? error.message
+              : 'Unable to import the selected Excel file.',
+        });
+      } finally {
+        setIsImporting(false);
+      }
+    },
+    [isAdminUnlocked, records, persistRecords]
+  );
 
   const handleLinkResolved = useCallback(
     (targetItem: EquipmentRecord, resolvedLink: string) => {
@@ -177,7 +208,10 @@ export default function App() {
       setRecords((prev) => {
         let changed = false;
         const next = prev.map((r) => {
-          if (r === targetItem || (r.sl === targetItem.sl && r.no === targetItem.no && !r.link)) {
+          if (
+            r === targetItem ||
+            (r.sl === targetItem.sl && r.no === targetItem.no && !r.link)
+          ) {
             changed = true;
             return { ...r, link: resolvedLink };
           }
@@ -195,22 +229,50 @@ export default function App() {
     [importedMeta]
   );
 
-  const handleRestoreDefault = useCallback(async () => {
-    await clearImportedDataset().catch(() => undefined);
-    setRecords(EQUIPMENT_DATA);
-    setImportedMeta(null);
-    setFilters(DEFAULT_FILTERS);
-    setSelectedItem(null);
-    setImportNotice({
-      type: 'success',
-      message: 'Restored default workshop equipment sheet.',
-    });
-  }, []);
+  const handleSaveEdit = useCallback(
+    async (updated: EquipmentRecord) => {
+      if (!isAdminUnlocked || editingIndex === null) return;
+      const next = records.map((r, idx) => (idx === editingIndex ? updated : r));
+      setRecords(next);
+      setEditingIndex(null);
+      if (selectedItem && records[editingIndex] === selectedItem) {
+        setSelectedItem(updated);
+      }
+      await persistRecords(next).catch(() => undefined);
+      setImportNotice({
+        type: 'success',
+        message: `Updated "${updated.no}" in the saved table.`,
+      });
+    },
+    [isAdminUnlocked, editingIndex, records, selectedItem, persistRecords]
+  );
+
+  const handleConfirmDelete = useCallback(async () => {
+    if (!isAdminUnlocked || deletingIndex === null) return;
+    const removed = records[deletingIndex];
+    const next = records.filter((_, idx) => idx !== deletingIndex);
+    setRecords(next);
+    setDeletingIndex(null);
+    if (selectedItem && removed === selectedItem) {
+      setSelectedItem(null);
+    }
+    await persistRecords(next).catch(() => undefined);
+    if (removed) {
+      setImportNotice({
+        type: 'success',
+        message: `Deleted "${removed.no}" from the saved table.`,
+      });
+    }
+  }, [isAdminUnlocked, deletingIndex, records, selectedItem, persistRecords]);
 
   return (
     <>
       <div className="no-print-root">
-        <HeaderHero />
+        <HeaderHero
+          isAdminUnlocked={isAdminUnlocked}
+          onOpenSecurityModal={() => setIsSecurityModalOpen(true)}
+          onLockAdmin={handleLockAdmin}
+        />
 
         <main className="w-full -mt-[44px] px-5 sm:px-8 pb-12">
           <SearchBar
@@ -240,23 +302,31 @@ export default function App() {
             filters={filters}
             windowDays={windowDays}
             locations={uniqueLocations}
-            shownCount={filteredAndSortedList.length}
+            years={uniqueYears}
+            shownCount={filteredList.length}
             totalCount={records.length}
             importedMeta={importedMeta}
             isImporting={isImporting}
             importNotice={importNotice}
+            isAdminUnlocked={isAdminUnlocked}
             onFilterChange={handleFilterChange}
             onWindowChange={setWindowDays}
             onReset={handleReset}
             onDownloadCsv={handleDownloadCsv}
             onImportFile={handleImportFile}
-            onRestoreDefault={handleRestoreDefault}
             onDismissNotice={() => setImportNotice(null)}
           />
 
           <EquipmentTable
-            rows={filteredAndSortedList}
+            rows={filteredList}
+            isAdminUnlocked={isAdminUnlocked}
             onSelect={(entry) => setSelectedItem(entry.item)}
+            onEdit={(entry) => {
+              if (isAdminUnlocked) setEditingIndex(entry.index);
+            }}
+            onDelete={(entry) => {
+              if (isAdminUnlocked) setDeletingIndex(entry.index);
+            }}
             onResetFilters={handleReset}
           />
         </main>
@@ -267,6 +337,26 @@ export default function App() {
         windowDays={windowDays}
         onClose={() => setSelectedItem(null)}
         onLinkResolved={handleLinkResolved}
+      />
+
+      <EquipmentEditModal
+        item={isAdminUnlocked && editingIndex !== null ? records[editingIndex] ?? null : null}
+        onSave={handleSaveEdit}
+        onClose={() => setEditingIndex(null)}
+      />
+
+      <DeleteConfirmModal
+        item={isAdminUnlocked && deletingIndex !== null ? records[deletingIndex] ?? null : null}
+        onConfirm={handleConfirmDelete}
+        onClose={() => setDeletingIndex(null)}
+      />
+
+      <SecurityKeyModal
+        open={isSecurityModalOpen}
+        isUnlocked={isAdminUnlocked}
+        onUnlock={() => setIsAdminUnlocked(true)}
+        onLock={handleLockAdmin}
+        onClose={() => setIsSecurityModalOpen(false)}
       />
     </>
   );

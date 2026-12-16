@@ -3,11 +3,25 @@ import * as XLSX from 'xlsx';
 import type { EquipmentRecord } from '../types/equipment';
 import { decodeQrUrlFromDataUri, lookupBundledLink } from './qrDecoder';
 
+export interface PresentColumns {
+  sl: boolean;
+  no: boolean;
+  desc: boolean;
+  loc: boolean;
+  tpi: boolean;
+  mpi: boolean;
+  c1: boolean;
+  c2: boolean;
+  qr: boolean;
+  link: boolean;
+}
+
 export interface ExcelImportResult {
   records: EquipmentRecord[];
   sheetName: string;
   qrCount: number;
   skippedRows: number;
+  presentColumns: PresentColumns;
 }
 
 const MONTH_MAP: Record<string, number> = {
@@ -804,5 +818,17 @@ export async function parseEquipmentExcelFile(file: File): Promise<ExcelImportRe
     sheetName,
     qrCount,
     skippedRows,
+    presentColumns: {
+      sl: cols.sl !== undefined,
+      no: cols.no !== undefined,
+      desc: cols.desc !== undefined,
+      loc: cols.loc !== undefined,
+      tpi: cols.tpi !== undefined,
+      mpi: cols.mpi !== undefined,
+      c1: cols.c1 !== undefined,
+      c2: cols.c2 !== undefined,
+      qr: cols.qr !== undefined,
+      link: cols.link !== undefined,
+    },
   };
 }

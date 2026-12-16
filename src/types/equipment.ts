@@ -2,8 +2,6 @@ export type CertKey = 'tpi' | 'mpi' | 'c1' | 'c2';
 
 export type CertStatus = 'exp' | 'soon' | 'ok' | 'none';
 
-export type SortKey = 'sl' | 'exp' | 'loc';
-
 export type ExpiryWindow = 30 | 60 | 90;
 
 export interface EquipmentRecord {
@@ -42,5 +40,6 @@ export interface FilterState {
   status: '' | Exclude<CertStatus, 'none'>;
   cert: '' | CertKey;
   loc: string;
-  sort: SortKey;
+  year: string;
+  month: string;
 }

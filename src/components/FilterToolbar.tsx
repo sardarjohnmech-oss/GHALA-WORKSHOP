@@ -1,12 +1,12 @@
-import { FileSpreadsheet, RotateCcw, Upload } from 'lucide-react';
+import { FileSpreadsheet, Upload } from 'lucide-react';
 import { useRef } from 'react';
 import type {
   CertKey,
   CertStatus,
   ExpiryWindow,
   FilterState,
-  SortKey,
 } from '../types/equipment';
+import { MONTH_OPTIONS } from '../utils/certificateUtils';
 
 export interface ImportedSheetMeta {
   fileName: string;
@@ -23,17 +23,18 @@ interface FilterToolbarProps {
   filters: FilterState;
   windowDays: ExpiryWindow;
   locations: string[];
+  years: string[];
   shownCount: number;
   totalCount: number;
   importedMeta: ImportedSheetMeta | null;
   isImporting: boolean;
   importNotice: ImportNotice | null;
+  isAdminUnlocked: boolean;
   onFilterChange: <K extends keyof FilterState>(key: K, value: FilterState[K]) => void;
   onWindowChange: (windowDays: ExpiryWindow) => void;
   onReset: () => void;
   onDownloadCsv: () => void;
   onImportFile: (file: File) => void;
-  onRestoreDefault: () => void;
   onDismissNotice: () => void;
 }
 
@@ -41,17 +42,18 @@ export function FilterToolbar({
   filters,
   windowDays,
   locations,
+  years,
   shownCount,
   totalCount,
   importedMeta,
   isImporting,
   importNotice,
+  isAdminUnlocked,
   onFilterChange,
   onWindowChange,
   onReset,
   onDownloadCsv,
   onImportFile,
-  onRestoreDefault,
   onDismissNotice,
 }: FilterToolbarProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -98,7 +100,7 @@ export function FilterToolbar({
           </select>
         </label>
 
-        <label className="flex flex-col text-[0.8rem] font-bold text-[#506357] gap-1 flex-[1_1_150px] min-w-[140px]">
+        <label className="flex flex-col text-[0.8rem] font-bold text-[#506357] gap-1 flex-[1_1_135px] min-w-[130px]">
           Location
           <select
             value={filters.loc}
@@ -114,6 +116,38 @@ export function FilterToolbar({
           </select>
         </label>
 
+        <label className="flex flex-col text-[0.8rem] font-bold text-[#506357] gap-1 flex-[1_1_120px] min-w-[115px]">
+          Expiry Year
+          <select
+            value={filters.year}
+            onChange={(e) => onFilterChange('year', e.target.value)}
+            className="text-[0.95rem] font-normal px-2.5 py-[9px] border-2 border-[#cfe3d5] rounded-lg bg-white text-[#14261b] focus:border-[#108820]"
+          >
+            <option value="">All years</option>
+            {years.map((year) => (
+              <option key={year} value={year}>
+                {year}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label className="flex flex-col text-[0.8rem] font-bold text-[#506357] gap-1 flex-[1_1_125px] min-w-[120px]">
+          Expiry Month
+          <select
+            value={filters.month}
+            onChange={(e) => onFilterChange('month', e.target.value)}
+            className="text-[0.95rem] font-normal px-2.5 py-[9px] border-2 border-[#cfe3d5] rounded-lg bg-white text-[#14261b] focus:border-[#108820]"
+          >
+            <option value="">All months</option>
+            {MONTH_OPTIONS.map((m) => (
+              <option key={m.value} value={m.value}>
+                {m.label}
+              </option>
+            ))}
+          </select>
+        </label>
+
         <label className="flex flex-col text-[0.8rem] font-bold text-[#506357] gap-1 flex-[1_1_150px] min-w-[140px]">
           &ldquo;Expiring soon&rdquo; means within
           <select
@@ -124,19 +158,6 @@ export function FilterToolbar({
             <option value={30}>30 days</option>
             <option value={60}>60 days</option>
             <option value={90}>90 days</option>
-          </select>
-        </label>
-
-        <label className="flex flex-col text-[0.8rem] font-bold text-[#506357] gap-1 flex-[1_1_150px] min-w-[140px]">
-          Sort by
-          <select
-            value={filters.sort}
-            onChange={(e) => onFilterChange('sort', e.target.value as SortKey)}
-            className="text-[0.95rem] font-normal px-2.5 py-[9px] border-2 border-[#cfe3d5] rounded-lg bg-white text-[#14261b] focus:border-[#108820]"
-          >
-            <option value="sl">Sl. No.</option>
-            <option value="exp">Nearest expiry</option>
-            <option value="loc">Location</option>
           </select>
         </label>
 
@@ -163,34 +184,27 @@ export function FilterToolbar({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept=".xlsx,.xlsm,.xls,.csv"
-            onChange={handleFileChange}
-            className="hidden"
-            aria-label="Import Excel certificate table"
-          />
+          {isAdminUnlocked && (
+            <>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".xlsx,.xlsm,.xls,.csv"
+                onChange={handleFileChange}
+                className="hidden"
+                aria-label="Import Excel certificate table"
+              />
 
-          <button
-            type="button"
-            disabled={isImporting}
-            onClick={() => fileInputRef.current?.click()}
-            className="inline-flex items-center gap-2 font-semibold cursor-pointer bg-white hover:bg-[#eef6f0] disabled:opacity-60 disabled:cursor-wait text-[#108820] px-4 py-2.5 rounded-lg border-2 border-[#108820] transition-colors shrink-0"
-          >
-            <Upload className="w-4 h-4 shrink-0" aria-hidden="true" />
-            {isImporting ? 'Importing…' : 'Import Excel'}
-          </button>
-
-          {importedMeta && (
-            <button
-              type="button"
-              onClick={onRestoreDefault}
-              className="inline-flex items-center gap-1.5 font-semibold cursor-pointer bg-white hover:bg-[#fde6e6] text-[#506357] hover:text-[#c62828] px-3.5 py-2.5 rounded-lg border-2 border-[#cfe3d5] hover:border-[#c62828] transition-colors shrink-0"
-            >
-              <RotateCcw className="w-4 h-4 shrink-0" aria-hidden="true" />
-              Restore default
-            </button>
+              <button
+                type="button"
+                disabled={isImporting}
+                onClick={() => fileInputRef.current?.click()}
+                className="inline-flex items-center gap-2 font-semibold cursor-pointer bg-white hover:bg-[#eef6f0] disabled:opacity-60 disabled:cursor-wait text-[#108820] px-4 py-2.5 rounded-lg border-2 border-[#108820] transition-colors shrink-0"
+              >
+                <Upload className="w-4 h-4 shrink-0" aria-hidden="true" />
+                {isImporting ? 'Importing…' : 'Import Excel'}
+              </button>
+            </>
           )}
 
           <button

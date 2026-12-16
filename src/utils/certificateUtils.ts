@@ -17,6 +17,21 @@ export const CERT_KEYS: ReadonlyArray<readonly [CertKey, string]> = [
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
+export const MONTH_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [
+  { value: '01', label: 'Jan (01)' },
+  { value: '02', label: 'Feb (02)' },
+  { value: '03', label: 'Mar (03)' },
+  { value: '04', label: 'Apr (04)' },
+  { value: '05', label: 'May (05)' },
+  { value: '06', label: 'Jun (06)' },
+  { value: '07', label: 'Jul (07)' },
+  { value: '08', label: 'Aug (08)' },
+  { value: '09', label: 'Sep (09)' },
+  { value: '10', label: 'Oct (10)' },
+  { value: '11', label: 'Nov (11)' },
+  { value: '12', label: 'Dec (12)' },
+];
+
 export const STATUS_LABEL: Record<CertStatus, string> = {
   exp: 'Expired',
   soon: 'Expiring soon',
@@ -70,13 +85,45 @@ export function getDateStatus(days: number, windowDays: ExpiryWindow): Exclude<C
   return 'ok';
 }
 
+export function matchesYearMonth(
+  isoDate: string | null | undefined,
+  year?: string,
+  month?: string
+): boolean {
+  if (!isoDate) return false;
+  if (year && isoDate.slice(0, 4) !== year) return false;
+  if (month && isoDate.slice(5, 7) !== month) return false;
+  return true;
+}
+
+export function getUniqueYears(records: EquipmentRecord[]): string[] {
+  const years = new Set<string>();
+  for (const record of records) {
+    for (const [k] of CERT_KEYS) {
+      const date = record[k];
+      if (date && /^\d{4}-/.test(date)) {
+        years.add(date.slice(0, 4));
+      }
+    }
+  }
+  return Array.from(years).sort((a, b) => a.localeCompare(b));
+}
+
 export function evaluateCerts(
   item: EquipmentRecord,
   windowDays: ExpiryWindow,
   onlyCert?: '' | CertKey,
-  today: Date = getTodayMidnight()
+  today: Date = getTodayMidnight(),
+  year?: string,
+  month?: string
 ): CertEvaluation[] {
-  return CERT_KEYS.filter(([k]) => Boolean(item[k]) && (!onlyCert || onlyCert === k)).map(([k, label]) => {
+  return CERT_KEYS.filter(([k]) => {
+    const date = item[k];
+    if (!date) return false;
+    if (onlyCert && onlyCert !== k) return false;
+    if ((year || month) && !matchesYearMonth(date, year, month)) return false;
+    return true;
+  }).map(([k, label]) => {
     const date = item[k] as string;
     const days = daysToDate(date, today);
     return {
@@ -129,11 +176,29 @@ export function evaluateBaseList(
       if (filters.loc && item.loc !== filters.loc) return false;
       if (terms.length > 0 && !terms.every((t) => searchKey.includes(t))) return false;
       if (filters.cert && !item[filters.cert]) return false;
+      if (filters.year || filters.month) {
+        const hasMatchingDate = CERT_KEYS.some(
+          ([k]) =>
+            (!filters.cert || filters.cert === k) &&
+            matchesYearMonth(item[k], filters.year, filters.month)
+        );
+        if (!hasMatchingDate) return false;
+      }
       return true;
     })
     .map(({ item, index, searchKey }) => {
-      const certs = evaluateCerts(item, windowDays, filters.cert, today);
-      const allCerts = filters.cert ? evaluateCerts(item, windowDays, '', today) : certs;
+      const certs = evaluateCerts(
+        item,
+        windowDays,
+        filters.cert,
+        today,
+        filters.year,
+        filters.month
+      );
+      const allCerts =
+        filters.cert || filters.year || filters.month
+          ? evaluateCerts(item, windowDays, '', today)
+          : certs;
       return {
         item,
         index,
@@ -146,19 +211,80 @@ export function evaluateBaseList(
     });
 }
 
-export function sortEvaluatedList(
-  list: EvaluatedEquipment[],
-  sort: FilterState['sort']
-): EvaluatedEquipment[] {
-  const copy = [...list];
-  if (sort === 'exp') {
-    copy.sort((a, b) => a.minDays - b.minDays || a.index - b.index);
-  } else if (sort === 'loc') {
-    copy.sort((a, b) => a.item.loc.localeCompare(b.item.loc) || a.index - b.index);
-  } else {
-    copy.sort((a, b) => a.index - b.index);
+export interface MergeEquipmentSummary {
+  merged: EquipmentRecord[];
+  updatedCount: number;
+  addedCount: number;
+}
+
+export function mergeEquipmentRecords(
+  existing: EquipmentRecord[],
+  imported: EquipmentRecord[],
+  presentColumns: {
+    sl: boolean;
+    no: boolean;
+    desc: boolean;
+    loc: boolean;
+    tpi: boolean;
+    mpi: boolean;
+    c1: boolean;
+    c2: boolean;
+    qr: boolean;
+    link: boolean;
   }
-  return copy;
+): MergeEquipmentSummary {
+  const merged = existing.map((item) => ({ ...item }));
+  const keyToIndex = new Map<string, number>();
+
+  merged.forEach((item, idx) => {
+    const key = normalizeText(item.no);
+    if (key && !keyToIndex.has(key)) {
+      keyToIndex.set(key, idx);
+    }
+  });
+
+  let updatedCount = 0;
+  let addedCount = 0;
+
+  for (const imp of imported) {
+    const key = normalizeText(imp.no);
+    const existingIdx = key ? keyToIndex.get(key) : undefined;
+
+    if (existingIdx !== undefined) {
+      const prev = merged[existingIdx];
+      merged[existingIdx] = {
+        sl: presentColumns.sl && imp.sl ? imp.sl : prev.sl,
+        no: presentColumns.no && imp.no ? imp.no : prev.no,
+        desc:
+          presentColumns.desc && imp.desc && imp.desc !== 'Equipment item'
+            ? imp.desc
+            : prev.desc,
+        loc:
+          presentColumns.loc && imp.loc && imp.loc !== 'UNASSIGNED'
+            ? imp.loc
+            : prev.loc,
+        tpi: presentColumns.tpi ? imp.tpi : prev.tpi,
+        mpi: presentColumns.mpi ? imp.mpi : prev.mpi,
+        c1: presentColumns.c1 ? imp.c1 : prev.c1,
+        c2: presentColumns.c2 ? imp.c2 : prev.c2,
+        qr: imp.qr || prev.qr,
+        link: imp.link || prev.link,
+      };
+      updatedCount++;
+    } else {
+      const newIndex = merged.length;
+      merged.push({
+        ...imp,
+        sl: imp.sl || String(newIndex + 1),
+      });
+      if (key) {
+        keyToIndex.set(key, newIndex);
+      }
+      addedCount++;
+    }
+  }
+
+  return { merged, updatedCount, addedCount };
 }
 
 export function downloadEquipmentCsv(list: EvaluatedEquipment[]): void {
