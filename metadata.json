@@ -1,0 +1,6 @@
+{
+  "name": "GHALA PLANT WORKSHOP CERTIFICATES - STS",
+  "description": "Track equipment inspection and calibration certificates (TPI, MPI, CALI 1, CALI 2) and view or print item QR codes for Ghala Plant Workshop - Special Technical Services L.L.C.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,84 @@
+@import "tailwindcss";
+
+:root {
+  --bg: #eef6f0;
+  --panel: #ffffff;
+  --ink: #14261b;
+  --muted: #506357;
+  --line: #cfe3d5;
+  --green: #108820;
+  --green-d: #0a5c16;
+  --teal: #2f9e86;
+  --focus: #0a5c16;
+  --ok: #108820;
+  --ok-bg: #e1f4e5;
+  --soon: #b45f06;
+  --soon-bg: #ffefd2;
+  --soon-accent: #e0821a;
+  --exp: #c62828;
+  --exp-bg: #fde6e6;
+  --none: #6b7a70;
+  --none-bg: #eef1ee;
+}
+
+@layer base {
+  html,
+  body {
+    margin: 0;
+  }
+
+  body {
+    background: linear-gradient(180deg, #d9f0df 0, #eef6f0 360px, #eef6f0 100%);
+    color: var(--ink);
+    font-family: "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
+    line-height: 1.45;
+    min-height: 100vh;
+  }
+
+  button:focus-visible,
+  select:focus-visible,
+  a:focus-visible,
+  tr:focus-visible {
+    outline: 3px solid var(--focus);
+    outline-offset: 2px;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.qr-pixelated {
+  image-rendering: pixelated;
+}
+
+dialog::backdrop {
+  background: rgba(10, 42, 18, 0.6);
+}
+
+@media print {
+  .no-print-root {
+    display: none !important;
+  }
+
+  dialog {
+    position: static !important;
+    box-shadow: none !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+  }
+
+  dialog::backdrop {
+    display: none !important;
+  }
+
+  .noprint {
+    display: none !important;
+  }
+
+  * {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}
