@@ -1,0 +1,160 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'sardarjohnmech@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isOptionalDate(val) {
+      return val is string && val.size() <= 10 && (val == '' || val.matches('^\\d{4}-\\d{2}-\\d{2}$'));
+    }
+
+    function isOptionalHttpUrl(val) {
+      return val is string && val.size() <= 512 && (val == '' || val.matches('^https?://.*$'));
+    }
+
+    function isValidEquipment(data) {
+      return data.keys().hasAll([
+          'sl', 'no', 'desc', 'loc', 'tpi', 'mpi', 'c1', 'c2',
+          'qr', 'link', 'isPublic', 'createdBy', 'updatedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'sl', 'no', 'desc', 'loc', 'tpi', 'mpi', 'c1', 'c2',
+          'qr', 'link', 'isPublic', 'createdBy', 'updatedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.sl is string && data.sl.size() >= 1 && data.sl.size() <= 32 &&
+        data.no is string && data.no.size() >= 1 && data.no.size() <= 120 &&
+        data.desc is string && data.desc.size() >= 1 && data.desc.size() <= 240 &&
+        data.loc is string && data.loc.size() >= 1 && data.loc.size() <= 160 &&
+        isOptionalDate(data.tpi) &&
+        isOptionalDate(data.mpi) &&
+        isOptionalDate(data.c1) &&
+        isOptionalDate(data.c2) &&
+        data.qr is string && data.qr.size() <= 250000 &&
+        isOptionalHttpUrl(data.link) &&
+        data.isPublic is bool &&
+        data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+        data.updatedBy is string && data.updatedBy == request.auth.uid && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWorkshopMeta(data) {
+      return data.keys().hasAll([
+          'fileName', 'importedAt', 'qrCount', 'recordCount',
+          'isPublic', 'updatedBy', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'fileName', 'importedAt', 'qrCount', 'recordCount',
+          'isPublic', 'updatedBy', 'updatedAt'
+        ]) &&
+        data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 160 &&
+        data.importedAt is string && data.importedAt.size() >= 1 && data.importedAt.size() <= 64 &&
+        data.qrCount is int && data.qrCount >= 0 && data.qrCount <= 10000 &&
+        data.recordCount is int && data.recordCount >= 0 && data.recordCount <= 10000 &&
+        data.isPublic is bool &&
+        data.updatedBy is string && data.updatedBy == request.auth.uid && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdminUser(data) {
+      return data.keys().hasAll(['role', 'createdAt']) &&
+        data.keys().hasOnly(['role', 'createdAt']) &&
+        data.role is string && data.role == 'admin' &&
+        data.createdAt is timestamp;
+    }
+
+    match /equipment/{equipmentId} {
+      allow get: if isValidId(equipmentId) && (resource == null || existing().isPublic == true);
+      allow list: if existing().isPublic == true;
+
+      allow create: if isAdmin() &&
+        isValidId(equipmentId) &&
+        isValidEquipment(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isAdmin() &&
+        isValidId(equipmentId) &&
+        isValidEquipment(incoming()) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'sl', 'no', 'desc', 'loc', 'tpi', 'mpi', 'c1', 'c2',
+          'qr', 'link', 'isPublic', 'updatedBy', 'updatedAt'
+        ]);
+
+      allow delete: if isAdmin() && isValidId(equipmentId);
+    }
+
+    match /workshopMeta/{metaId} {
+      allow get: if isValidId(metaId) && (resource == null || existing().isPublic == true);
+      allow list: if existing().isPublic == true;
+
+      allow create: if isAdmin() &&
+        isValidId(metaId) &&
+        metaId == 'current' &&
+        isValidWorkshopMeta(incoming()) &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isAdmin() &&
+        isValidId(metaId) &&
+        metaId == 'current' &&
+        isValidWorkshopMeta(incoming()) &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'fileName', 'importedAt', 'qrCount', 'recordCount',
+          'isPublic', 'updatedBy', 'updatedAt'
+        ]);
+
+      allow delete: if isAdmin() && isValidId(metaId);
+    }
+
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isAdmin() || (isVerifiedUser() && request.auth.uid == userId));
+      allow list: if isAdmin() && existing().role == 'admin';
+
+      allow create: if isAdmin() &&
+        isValidId(userId) &&
+        isValidAdminUser(incoming()) &&
+        incoming().createdAt == request.time;
+
+      allow update: if isAdmin() &&
+        isValidId(userId) &&
+        isValidAdminUser(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['role']);
+
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+  }
+}

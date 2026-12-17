@@ -1,0 +1,195 @@
+{
+  "entities": {
+    "Equipment": {
+      "title": "Equipment",
+      "description": "Ghala Plant Workshop equipment certificate record with QR code image and document URL",
+      "type": "object",
+      "properties": {
+        "sl": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "description": "Serial number label"
+        },
+        "no": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Equipment tag ID"
+        },
+        "desc": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240,
+          "description": "Equipment description"
+        },
+        "loc": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "Workshop or site location"
+        },
+        "tpi": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^(|\\d{4}-\\d{2}-\\d{2})$",
+          "description": "TPI expiry date (YYYY-MM-DD or empty)"
+        },
+        "mpi": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^(|\\d{4}-\\d{2}-\\d{2})$",
+          "description": "MPI expiry date (YYYY-MM-DD or empty)"
+        },
+        "c1": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^(|\\d{4}-\\d{2}-\\d{2})$",
+          "description": "CALI 1 expiry date (YYYY-MM-DD or empty)"
+        },
+        "c2": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^(|\\d{4}-\\d{2}-\\d{2})$",
+          "description": "CALI 2 expiry date (YYYY-MM-DD or empty)"
+        },
+        "qr": {
+          "type": "string",
+          "maxLength": 250000,
+          "description": "Original QR image data URI or empty"
+        },
+        "link": {
+          "type": "string",
+          "maxLength": 512,
+          "pattern": "^(|https?://.*)$",
+          "description": "Certificate document URL or empty"
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Whether record is visible on workshop board"
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Admin UID that created record"
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Admin UID that last updated record"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp"
+        }
+      },
+      "required": [
+        "sl",
+        "no",
+        "desc",
+        "loc",
+        "tpi",
+        "mpi",
+        "c1",
+        "c2",
+        "qr",
+        "link",
+        "isPublic",
+        "createdBy",
+        "updatedBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WorkshopMeta": {
+      "title": "WorkshopMeta",
+      "description": "Metadata for the active synced Ghala Plant Workshop equipment dataset",
+      "type": "object",
+      "properties": {
+        "fileName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "Active dataset or imported Excel file name"
+        },
+        "importedAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "ISO timestamp of last import or edit"
+        },
+        "qrCount": {
+          "type": "number",
+          "description": "Count of equipment records with QR images"
+        },
+        "recordCount": {
+          "type": "number",
+          "description": "Total equipment count in dataset"
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Whether metadata is readable on the workshop board"
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Admin UID that last updated metadata"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp"
+        }
+      },
+      "required": [
+        "fileName",
+        "importedAt",
+        "qrCount",
+        "recordCount",
+        "isPublic",
+        "updatedBy",
+        "updatedAt"
+      ]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized workshop administrator record",
+      "type": "object",
+      "properties": {
+        "role": {
+          "type": "string",
+          "enum": ["admin"],
+          "maxLength": 16
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["role", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/equipment/{equipmentId}": {
+      "schema": { "$ref": "#/entities/Equipment" },
+      "description": "Live workshop equipment inspection and calibration certificate documents"
+    },
+    "/workshopMeta/{metaId}": {
+      "schema": { "$ref": "#/entities/WorkshopMeta" },
+      "description": "Active sheet metadata document (metaId: current)"
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Workshop administrator UID records"
+    }
+  }
+}

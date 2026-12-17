@@ -1,4 +1,4 @@
-import { Eye, EyeOff, KeyRound, Lock } from 'lucide-react';
+import { Cloud, CloudUpload, Eye, EyeOff, KeyRound, Lock, LogIn, LogOut } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import {
   hasConfiguredSecurityKey,
@@ -9,17 +9,33 @@ import {
 interface SecurityKeyModalProps {
   open: boolean;
   isUnlocked: boolean;
+  authUserEmail: string | null;
+  isCloudAdmin: boolean;
+  cloudRecordCount: number;
+  isSyncingCloud: boolean;
+  cloudError: string;
   onUnlock: () => void;
   onLock: () => void;
   onClose: () => void;
+  onSignInGoogle: () => Promise<void>;
+  onSignOutGoogle: () => Promise<void>;
+  onSyncToCloud: () => Promise<void>;
 }
 
 export function SecurityKeyModal({
   open,
   isUnlocked,
+  authUserEmail,
+  isCloudAdmin,
+  cloudRecordCount,
+  isSyncingCloud,
+  cloudError,
   onUnlock,
   onLock,
   onClose,
+  onSignInGoogle,
+  onSignOutGoogle,
+  onSyncToCloud,
 }: SecurityKeyModalProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -125,7 +141,7 @@ export function SecurityKeyModal({
           onClose();
         }
       }}
-      className="m-auto border-0 rounded-[14px] p-0 w-[min(440px,94vw)] max-w-[440px] shadow-[0_20px_60px_rgba(0,0,0,0.5)] text-[#14261b] bg-white overflow-hidden"
+      className="m-auto border-0 rounded-[14px] p-0 w-[min(460px,94vw)] max-w-[460px] shadow-[0_20px_60px_rgba(0,0,0,0.5)] text-[#14261b] bg-white overflow-hidden"
     >
       <div
         className="text-white px-5 py-3.5 flex justify-between items-center gap-3"
@@ -155,6 +171,82 @@ export function SecurityKeyModal({
             Admin actions (<strong>Import Excel</strong>, <strong>Edit</strong>, and{' '}
             <strong>Delete</strong>) are currently visible.
           </p>
+
+          <div className="rounded-xl border border-[#cfe3d5] bg-[#f4faf6] p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-[0.88rem] font-bold text-[#0a5c16]">
+                <Cloud className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>Live Cloud Sync (Firebase)</span>
+              </div>
+              <span className="text-[0.75rem] font-semibold text-[#506357] tabular-nums">
+                {cloudRecordCount} live in Firestore
+              </span>
+            </div>
+
+            {!authUserEmail ? (
+              <div className="space-y-2.5">
+                <p className="m-0 text-[0.82rem] text-[#506357]">
+                  Sign in with your Google Admin account to push live certificate updates across
+                  all phones and PCs.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void onSignInGoogle()}
+                  className="inline-flex items-center gap-2 font-semibold text-[0.86rem] cursor-pointer bg-[#108820] hover:bg-[#0a5c16] text-white px-3.5 py-2 rounded-lg border-0 transition-colors"
+                >
+                  <LogIn className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  Sign in with Google (Admin)
+                </button>
+              </div>
+            ) : !isCloudAdmin ? (
+              <div className="space-y-2">
+                <p className="m-0 text-[0.82rem] text-[#b45309]">
+                  Signed in as <strong>{authUserEmail}</strong>. Cloud write access requires{' '}
+                  <strong>sardarjohnmech@gmail.com</strong> or an authorized admin record.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void onSignOutGoogle()}
+                  className="inline-flex items-center gap-1.5 font-semibold text-[0.82rem] cursor-pointer bg-white hover:bg-[#eef6f0] text-[#506357] px-3 py-1.5 rounded-lg border border-[#cfe3d5] transition-colors"
+                >
+                  <LogOut className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  Sign out
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                <p className="m-0 text-[0.82rem] text-[#0a5c16]">
+                  Verified cloud admin: <strong>{authUserEmail}</strong>
+                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={isSyncingCloud}
+                    onClick={() => void onSyncToCloud()}
+                    className="inline-flex items-center gap-1.5 font-semibold text-[0.84rem] cursor-pointer bg-[#108820] hover:bg-[#0a5c16] disabled:opacity-60 text-white px-3.5 py-2 rounded-lg border-0 transition-colors"
+                  >
+                    <CloudUpload className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    {isSyncingCloud ? 'Syncing…' : 'Sync Table to Live Cloud'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void onSignOutGoogle()}
+                    className="inline-flex items-center gap-1.5 font-semibold text-[0.82rem] cursor-pointer bg-white hover:bg-[#eef6f0] text-[#506357] px-3 py-2 rounded-lg border border-[#cfe3d5] transition-colors"
+                  >
+                    <LogOut className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    Sign out
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {cloudError && (
+              <p role="alert" className="m-0 text-[0.8rem] font-semibold text-[#c62828]">
+                {cloudError}
+              </p>
+            )}
+          </div>
+
           <div className="flex flex-wrap justify-end gap-2.5 pt-1">
             <button
               type="button"

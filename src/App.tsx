@@ -3,7 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnalyticsPanels } from './components/AnalyticsPanels';
 import { DeleteConfirmModal } from './components/DeleteConfirmModal';
 import { EquipmentEditModal } from './components/EquipmentEditModal';
@@ -20,6 +21,15 @@ import { OfflineIndicator } from './components/PWAInstallButton';
 import { SearchBar } from './components/SearchBar';
 import { SecurityKeyModal } from './components/SecurityKeyModal';
 import { EQUIPMENT_DATA } from './data/equipmentData';
+import { auth, googleProvider } from './firebase';
+import {
+  checkUserIsAdmin,
+  deleteSingleEquipmentFromFirestore,
+  saveSingleEquipmentToFirestore,
+  subscribeToLiveEquipment,
+  syncEquipmentDatasetToFirestore,
+  type StoredEquipmentDocMeta,
+} from './services/firestoreSync';
 import type { EquipmentRecord, ExpiryWindow, FilterState } from './types/equipment';
 import {
   downloadEquipmentCsv,
@@ -54,6 +64,23 @@ export default function App() {
   const [isAdminUnlocked, setIsAdminUnlocked] = useState(false);
   const [isSecurityModalOpen, setIsSecurityModalOpen] = useState(false);
 
+  const [authReady, setAuthReady] = useState(false);
+  const [authUser, setAuthUser] = useState<User | null>(null);
+  const [isCloudAdmin, setIsCloudAdmin] = useState(false);
+  const [cloudRecordCount, setCloudRecordCount] = useState(0);
+  const [isSyncingCloud, setIsSyncingCloud] = useState(false);
+  const [cloudAuthError, setCloudAuthError] = useState('');
+
+  const cloudDocsMapRef = useRef<Map<string, StoredEquipmentDocMeta>>(new Map());
+  const cloudMetaExistsRef = useRef(false);
+  const activeFileNameRef = useRef('Workshop Certificates Table');
+
+  useEffect(() => {
+    if (importedMeta?.fileName) {
+      activeFileNameRef.current = importedMeta.fileName;
+    }
+  }, [importedMeta?.fileName]);
+
   const handleLockAdmin = useCallback(() => {
     setIsAdminUnlocked(false);
     setEditingIndex(null);
@@ -68,6 +95,7 @@ export default function App() {
         importedAt: new Date().toISOString(),
         qrCount: nextRecords.filter((r) => Boolean(r.qr)).length,
       };
+      activeFileNameRef.current = meta.fileName;
       setImportedMeta(meta);
       await saveImportedDataset({
         records: nextRecords,
@@ -83,12 +111,15 @@ export default function App() {
     loadImportedDataset()
       .then(async (saved) => {
         if (!active || !saved || !saved.records.length) return;
-        setRecords(saved.records);
-        setImportedMeta({
-          fileName: saved.fileName,
-          importedAt: saved.importedAt,
-          qrCount: saved.qrCount,
-        });
+        if (cloudDocsMapRef.current.size === 0) {
+          setRecords(saved.records);
+          activeFileNameRef.current = saved.fileName;
+          setImportedMeta({
+            fileName: saved.fileName,
+            importedAt: saved.importedAt,
+            qrCount: saved.qrCount,
+          });
+        }
 
         // Backfill document URLs from QR codes for previously saved sheets
         if (saved.records.some((r) => !r.link && (r.qr || r.no))) {
@@ -107,7 +138,9 @@ export default function App() {
             })
           );
           if (active && changed) {
-            setRecords(updated);
+            if (cloudDocsMapRef.current.size === 0) {
+              setRecords(updated);
+            }
             saveImportedDataset({ ...saved, records: updated }).catch(() => undefined);
           }
         }
@@ -119,6 +152,100 @@ export default function App() {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      if (!active) return;
+      setAuthUser(user);
+      setCloudAuthError('');
+      try {
+        const admin = await checkUserIsAdmin(user);
+        if (active) {
+          setIsCloudAdmin(admin);
+        }
+      } catch (error) {
+        if (active) {
+          setIsCloudAdmin(false);
+          setCloudAuthError(
+            error instanceof Error ? error.message : 'Unable to verify admin privileges.'
+          );
+        }
+      } finally {
+        if (active) {
+          setAuthReady(true);
+        }
+      }
+    });
+
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!authReady) return;
+    let active = true;
+
+    const unsubscribe = subscribeToLiveEquipment(
+      async (cloudRecords, docsMap) => {
+        if (!active) return;
+        cloudDocsMapRef.current = docsMap;
+        setCloudRecordCount(cloudRecords.length);
+
+        if (cloudRecords.length > 0) {
+          setRecords(cloudRecords);
+          const mirrorMeta: ImportedSheetMeta = {
+            fileName: activeFileNameRef.current || 'Live Cloud Table',
+            importedAt: new Date().toISOString(),
+            qrCount: cloudRecords.filter((r) => Boolean(r.qr)).length,
+          };
+          saveImportedDataset({
+            records: cloudRecords,
+            ...mirrorMeta,
+          }).catch(() => undefined);
+
+          if (cloudRecords.some((r) => !r.link && (r.qr || r.no))) {
+            let changed = false;
+            const resolved = await Promise.all(
+              cloudRecords.map(async (r) => {
+                if (r.link) return r;
+                const decoded =
+                  (r.qr ? await decodeQrUrlFromDataUri(r.qr) : '') ||
+                  lookupBundledLink(r.no);
+                if (decoded) {
+                  changed = true;
+                  return { ...r, link: decoded };
+                }
+                return r;
+              })
+            );
+            if (active && changed) {
+              setRecords(resolved);
+              saveImportedDataset({
+                records: resolved,
+                ...mirrorMeta,
+              }).catch(() => undefined);
+            }
+          }
+        }
+      },
+      (meta) => {
+        if (!active) return;
+        cloudMetaExistsRef.current = Boolean(meta);
+        if (meta) {
+          activeFileNameRef.current = meta.fileName;
+          setImportedMeta(meta);
+        }
+      }
+    );
+
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [authReady]);
 
   const uniqueLocations = useMemo(
     () =>
@@ -167,6 +294,56 @@ export default function App() {
     downloadEquipmentCsv(filteredList);
   }, [filteredList]);
 
+  const handleSignInGoogle = useCallback(async () => {
+    setCloudAuthError('');
+    try {
+      await signInWithPopup(auth, googleProvider);
+    } catch (error) {
+      setCloudAuthError(
+        error instanceof Error
+          ? error.message
+          : 'Google sign-in was cancelled or blocked.'
+      );
+    }
+  }, []);
+
+  const handleSignOutGoogle = useCallback(async () => {
+    setCloudAuthError('');
+    try {
+      await signOut(auth);
+      setIsCloudAdmin(false);
+    } catch (error) {
+      setCloudAuthError(
+        error instanceof Error ? error.message : 'Unable to sign out right now.'
+      );
+    }
+  }, []);
+
+  const handleSyncToCloud = useCallback(async () => {
+    if (!isAdminUnlocked || !isCloudAdmin || !authUser) return;
+    setIsSyncingCloud(true);
+    setCloudAuthError('');
+    try {
+      const summary = await syncEquipmentDatasetToFirestore(
+        records,
+        cloudDocsMapRef.current,
+        activeFileNameRef.current || 'Ghala Workshop Certificates',
+        authUser.uid,
+        cloudMetaExistsRef.current
+      );
+      setImportNotice({
+        type: 'success',
+        message: `Live cloud synced (${summary.created} added, ${summary.updated} updated, ${summary.deleted} removed).`,
+      });
+    } catch (error) {
+      setCloudAuthError(
+        error instanceof Error ? error.message : 'Unable to sync records to Firestore.'
+      );
+    } finally {
+      setIsSyncingCloud(false);
+    }
+  }, [isAdminUnlocked, isCloudAdmin, authUser, records]);
+
   const handleImportFile = useCallback(
     async (file: File) => {
       if (!isAdminUnlocked) return;
@@ -184,10 +361,30 @@ export default function App() {
         setSelectedItem(null);
         setEditingIndex(null);
         setDeletingIndex(null);
-        setImportNotice({
-          type: 'success',
-          message: `Saved "${file.name}": updated ${updatedCount} existing and added ${addedCount} new fleet items (${merged.length} total).`,
-        });
+
+        if (isCloudAdmin && authUser) {
+          setIsSyncingCloud(true);
+          try {
+            const summary = await syncEquipmentDatasetToFirestore(
+              merged,
+              cloudDocsMapRef.current,
+              file.name,
+              authUser.uid,
+              cloudMetaExistsRef.current
+            );
+            setImportNotice({
+              type: 'success',
+              message: `Synced "${file.name}" live to cloud: updated ${updatedCount}, added ${addedCount} (${merged.length} total; ${summary.created} new / ${summary.updated} changed in Firestore).`,
+            });
+          } finally {
+            setIsSyncingCloud(false);
+          }
+        } else {
+          setImportNotice({
+            type: 'success',
+            message: `Saved "${file.name}" locally: updated ${updatedCount} and added ${addedCount} items (${merged.length} total). Sign in with Google Admin under Security Key to publish live to all devices.`,
+          });
+        }
       } catch (error) {
         setImportNotice({
           type: 'error',
@@ -200,7 +397,7 @@ export default function App() {
         setIsImporting(false);
       }
     },
-    [isAdminUnlocked, records, persistRecords]
+    [isAdminUnlocked, isCloudAdmin, authUser, records, persistRecords]
   );
 
   const handleLinkResolved = useCallback(
@@ -233,19 +430,47 @@ export default function App() {
   const handleSaveEdit = useCallback(
     async (updated: EquipmentRecord) => {
       if (!isAdminUnlocked || editingIndex === null) return;
+      const previous = records[editingIndex];
       const next = records.map((r, idx) => (idx === editingIndex ? updated : r));
       setRecords(next);
       setEditingIndex(null);
-      if (selectedItem && records[editingIndex] === selectedItem) {
+      if (selectedItem && previous === selectedItem) {
         setSelectedItem(updated);
       }
       await persistRecords(next).catch(() => undefined);
-      setImportNotice({
-        type: 'success',
-        message: `Updated "${updated.no}" in the saved table.`,
-      });
+
+      if (isCloudAdmin && authUser && previous) {
+        try {
+          await saveSingleEquipmentToFirestore(
+            previous,
+            updated,
+            cloudDocsMapRef.current,
+            next,
+            activeFileNameRef.current,
+            authUser.uid,
+            cloudMetaExistsRef.current
+          );
+          setImportNotice({
+            type: 'success',
+            message: `Updated "${updated.no}" live across all devices.`,
+          });
+        } catch (error) {
+          setImportNotice({
+            type: 'error',
+            message:
+              error instanceof Error
+                ? error.message
+                : `Saved "${updated.no}" locally, but cloud sync failed.`,
+          });
+        }
+      } else {
+        setImportNotice({
+          type: 'success',
+          message: `Updated "${updated.no}" locally. Sign in with Google Admin under Security Key to publish live.`,
+        });
+      }
     },
-    [isAdminUnlocked, editingIndex, records, selectedItem, persistRecords]
+    [isAdminUnlocked, isCloudAdmin, authUser, editingIndex, records, selectedItem, persistRecords]
   );
 
   const handleConfirmDelete = useCallback(async () => {
@@ -259,12 +484,36 @@ export default function App() {
     }
     await persistRecords(next).catch(() => undefined);
     if (removed) {
-      setImportNotice({
-        type: 'success',
-        message: `Deleted "${removed.no}" from the saved table.`,
-      });
+      if (isCloudAdmin && authUser) {
+        try {
+          await deleteSingleEquipmentFromFirestore(
+            removed,
+            next,
+            activeFileNameRef.current,
+            authUser.uid,
+            cloudMetaExistsRef.current
+          );
+          setImportNotice({
+            type: 'success',
+            message: `Deleted "${removed.no}" live from cloud.`,
+          });
+        } catch (error) {
+          setImportNotice({
+            type: 'error',
+            message:
+              error instanceof Error
+                ? error.message
+                : `Deleted "${removed.no}" locally, but cloud delete failed.`,
+          });
+        }
+      } else {
+        setImportNotice({
+          type: 'success',
+          message: `Deleted "${removed.no}" locally. Sign in with Google Admin under Security Key to publish live.`,
+        });
+      }
     }
-  }, [isAdminUnlocked, deletingIndex, records, selectedItem, persistRecords]);
+  }, [isAdminUnlocked, isCloudAdmin, authUser, deletingIndex, records, selectedItem, persistRecords]);
 
   return (
     <>
@@ -355,9 +604,17 @@ export default function App() {
       <SecurityKeyModal
         open={isSecurityModalOpen}
         isUnlocked={isAdminUnlocked}
+        authUserEmail={authUser?.email ?? null}
+        isCloudAdmin={isCloudAdmin}
+        cloudRecordCount={cloudRecordCount}
+        isSyncingCloud={isSyncingCloud}
+        cloudError={cloudAuthError}
         onUnlock={() => setIsAdminUnlocked(true)}
         onLock={handleLockAdmin}
         onClose={() => setIsSecurityModalOpen(false)}
+        onSignInGoogle={handleSignInGoogle}
+        onSignOutGoogle={handleSignOutGoogle}
+        onSyncToCloud={handleSyncToCloud}
       />
 
       <OfflineIndicator />
