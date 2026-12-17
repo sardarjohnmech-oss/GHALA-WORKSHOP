@@ -4,12 +4,18 @@ import { decodeQrUrlFromDataUri } from '../utils/qrDecoder';
 
 interface EquipmentEditModalProps {
   item: EquipmentRecord | null;
+  mode?: 'create' | 'edit';
+  existingLocations?: string[];
+  existingEqptNos?: string[];
   onSave: (updated: EquipmentRecord) => void;
   onClose: () => void;
 }
 
 export function EquipmentEditModal({
   item,
+  mode = 'edit',
+  existingLocations = [],
+  existingEqptNos = [],
   onSave,
   onClose,
 }: EquipmentEditModalProps) {
@@ -25,6 +31,7 @@ export function EquipmentEditModal({
   const [c2, setC2] = useState('');
   const [link, setLink] = useState('');
   const [qr, setQr] = useState('');
+  const [formError, setFormError] = useState('');
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -41,6 +48,7 @@ export function EquipmentEditModal({
       setC2(item.c2 || '');
       setLink(item.link || '');
       setQr(item.qr || '');
+      setFormError('');
       if (!dialog.open) {
         dialog.showModal();
       }
@@ -53,10 +61,15 @@ export function EquipmentEditModal({
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
+    setFormError('');
     const reader = new FileReader();
     reader.onload = async () => {
       if (typeof reader.result === 'string') {
         const dataUri = reader.result;
+        if (dataUri.length > 250000) {
+          setFormError('QR image is too large (must stay under ~180 KB). Please choose a smaller QR image.');
+          return;
+        }
         setQr(dataUri);
         if (!link) {
           const decoded = await decodeQrUrlFromDataUri(dataUri);
@@ -70,19 +83,46 @@ export function EquipmentEditModal({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!item) return;
+
+    const cleanSl = sl.trim();
+    const cleanNo = no.trim();
+    const cleanDesc = desc.trim();
+    const cleanLoc = loc.trim();
+    const cleanLink = link.trim();
+
+    if (!cleanSl || !cleanNo || !cleanDesc || !cleanLoc) {
+      setFormError('Sl. No., Eqpt. No., Description, and Location are required.');
+      return;
+    }
+
+    if (
+      mode === 'create' &&
+      existingEqptNos.some((existing) => existing.trim().toUpperCase() === cleanNo.toUpperCase())
+    ) {
+      setFormError(`Equipment No. "${cleanNo}" already exists in the table.`);
+      return;
+    }
+
+    if (cleanLink && !/^https?:\/\/.+$/i.test(cleanLink)) {
+      setFormError('Documents link must start with https:// or http://');
+      return;
+    }
+
     onSave({
-      sl: sl.trim() || item.sl,
-      no: no.trim() || item.no,
-      desc: desc.trim() || item.desc,
-      loc: loc.trim() || item.loc,
+      sl: cleanSl,
+      no: cleanNo,
+      desc: cleanDesc,
+      loc: cleanLoc,
       tpi: tpi || null,
       mpi: mpi || null,
       c1: c1 || null,
       c2: c2 || null,
       qr,
-      link: link.trim(),
+      link: cleanLink,
     });
   };
+
+  const isCreate = mode === 'create';
 
   return (
     <dialog
@@ -103,7 +143,7 @@ export function EquipmentEditModal({
         }}
       >
         <h3 id="editTitle" className="m-0 text-[1.05rem] font-bold">
-          Edit equipment record
+          {isCreate ? 'Add new equipment' : 'Edit equipment record'}
         </h3>
         <button
           type="button"
@@ -125,6 +165,8 @@ export function EquipmentEditModal({
                 value={sl}
                 onChange={(e) => setSl(e.target.value)}
                 required
+                maxLength={32}
+                placeholder="e.g. 74"
                 className="text-[0.95rem] font-normal px-3 py-2 border-2 border-[#cfe3d5] rounded-lg bg-white text-[#14261b] focus:border-[#108820]"
               />
             </label>
@@ -136,6 +178,8 @@ export function EquipmentEditModal({
                 value={no}
                 onChange={(e) => setNo(e.target.value)}
                 required
+                maxLength={120}
+                placeholder="e.g. 24000999"
                 className="text-[0.95rem] font-normal px-3 py-2 border-2 border-[#cfe3d5] rounded-lg bg-white text-[#14261b] focus:border-[#108820]"
               />
             </label>
@@ -147,6 +191,8 @@ export function EquipmentEditModal({
                 value={desc}
                 onChange={(e) => setDesc(e.target.value)}
                 required
+                maxLength={240}
+                placeholder="e.g. HYDRAULIC JACK 20T"
                 className="text-[0.95rem] font-normal px-3 py-2 border-2 border-[#cfe3d5] rounded-lg bg-white text-[#14261b] focus:border-[#108820]"
               />
             </label>
@@ -155,11 +201,19 @@ export function EquipmentEditModal({
               Location
               <input
                 type="text"
+                list="workshop-locations-list"
                 value={loc}
                 onChange={(e) => setLoc(e.target.value)}
                 required
+                maxLength={160}
+                placeholder="e.g. BAY-06"
                 className="text-[0.95rem] font-normal px-3 py-2 border-2 border-[#cfe3d5] rounded-lg bg-white text-[#14261b] focus:border-[#108820]"
               />
+              <datalist id="workshop-locations-list">
+                {existingLocations.map((location) => (
+                  <option key={location} value={location} />
+                ))}
+              </datalist>
             </label>
           </div>
 
@@ -201,17 +255,27 @@ export function EquipmentEditModal({
               type="url"
               value={link}
               onChange={(e) => setLink(e.target.value)}
+              maxLength={512}
               placeholder="https://q.me-qr.com/..."
               className="text-[0.95rem] font-normal px-3 py-2 border-2 border-[#cfe3d5] rounded-lg bg-white text-[#14261b] focus:border-[#108820]"
             />
           </label>
+
+          {formError && (
+            <p
+              role="alert"
+              className="m-0 rounded-lg bg-[#fde6e6] border border-[#c62828]/30 px-3 py-2 text-sm font-medium text-[#c62828]"
+            >
+              {formError}
+            </p>
+          )}
 
           <div className="flex flex-wrap items-center justify-between gap-3 pt-1 border-t border-[#cfe3d5]">
             <div className="flex items-center gap-3">
               {qr ? (
                 <img
                   src={qr}
-                  alt={`QR preview for ${no}`}
+                  alt={`QR preview for ${no || 'equipment'}`}
                   className="w-12 h-12 object-contain border border-[#cfe3d5] rounded bg-white"
                 />
               ) : null}
@@ -238,7 +302,7 @@ export function EquipmentEditModal({
                 type="submit"
                 className="font-semibold cursor-pointer bg-[#108820] hover:bg-[#0a5c16] text-white px-4 py-2 rounded-lg border-2 border-[#108820] hover:border-[#0a5c16] transition-colors"
               >
-                Save changes
+                {isCreate ? 'Add equipment' : 'Save changes'}
               </button>
             </div>
           </div>

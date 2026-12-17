@@ -3,9 +3,15 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
+import {
+  onAuthStateChanged,
+  signInWithPopup,
+  signOut,
+  type User,
+} from 'firebase/auth';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnalyticsPanels } from './components/AnalyticsPanels';
+import { AuthGate } from './components/AuthGate';
 import { DeleteConfirmModal } from './components/DeleteConfirmModal';
 import { EquipmentEditModal } from './components/EquipmentEditModal';
 import { EquipmentModal } from './components/EquipmentModal';
@@ -39,7 +45,27 @@ import {
 } from './utils/certificateUtils';
 import { parseEquipmentExcelFile } from './utils/excelImport';
 import { decodeQrUrlFromDataUri, lookupBundledLink } from './utils/qrDecoder';
+import { clearLegacySecurityKey } from './utils/securityKey';
 import { loadImportedDataset, saveImportedDataset } from './utils/storage';
+
+function formatAuthError(error: unknown): string {
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code || '')
+      : '';
+  switch (code) {
+    case 'auth/too-many-requests':
+      return 'Too many attempts. Please wait a minute and try again.';
+    case 'auth/popup-closed-by-user':
+      return 'Google verification pop-up was closed before finishing.';
+    case 'auth/popup-blocked':
+      return 'Pop-up was blocked by your browser. Allow pop-ups or open the app directly in Chrome.';
+    case 'auth/unauthorized-domain':
+      return 'This website domain must be added to Firebase Authentication → Settings → Authorized domains.';
+    default:
+      return error instanceof Error ? error.message : 'Google verification failed. Please try again.';
+  }
+}
 
 const DEFAULT_FILTERS: FilterState = {
   q: '',
@@ -60,12 +86,17 @@ export default function App() {
   const [windowDays, setWindowDays] = useState<ExpiryWindow>(30);
   const [selectedItem, setSelectedItem] = useState<EquipmentRecord | null>(null);
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
+  const [isAddingRecord, setIsAddingRecord] = useState(false);
   const [deletingIndex, setDeletingIndex] = useState<number | null>(null);
   const [isAdminUnlocked, setIsAdminUnlocked] = useState(false);
   const [isSecurityModalOpen, setIsSecurityModalOpen] = useState(false);
 
   const [authReady, setAuthReady] = useState(false);
   const [authUser, setAuthUser] = useState<User | null>(null);
+  const [isEmailVerified, setIsEmailVerified] = useState(false);
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authGateError, setAuthGateError] = useState('');
+
   const [isCloudAdmin, setIsCloudAdmin] = useState(false);
   const [cloudRecordCount, setCloudRecordCount] = useState(0);
   const [isSyncingCloud, setIsSyncingCloud] = useState(false);
@@ -76,6 +107,10 @@ export default function App() {
   const activeFileNameRef = useRef('Workshop Certificates Table');
 
   useEffect(() => {
+    clearLegacySecurityKey();
+  }, []);
+
+  useEffect(() => {
     if (importedMeta?.fileName) {
       activeFileNameRef.current = importedMeta.fileName;
     }
@@ -84,6 +119,7 @@ export default function App() {
   const handleLockAdmin = useCallback(() => {
     setIsAdminUnlocked(false);
     setEditingIndex(null);
+    setIsAddingRecord(false);
     setDeletingIndex(null);
   }, []);
 
@@ -158,11 +194,16 @@ export default function App() {
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
       if (!active) return;
       setAuthUser(user);
+      setIsEmailVerified(Boolean(user?.emailVerified));
       setCloudAuthError('');
       try {
-        const admin = await checkUserIsAdmin(user);
-        if (active) {
-          setIsCloudAdmin(admin);
+        if (user && user.emailVerified) {
+          const admin = await checkUserIsAdmin(user);
+          if (active) {
+            setIsCloudAdmin(admin);
+          }
+        } else if (active) {
+          setIsCloudAdmin(false);
         }
       } catch (error) {
         if (active) {
@@ -185,7 +226,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!authReady) return;
+    if (!authReady || !authUser || !isEmailVerified) return;
     let active = true;
 
     const unsubscribe = subscribeToLiveEquipment(
@@ -245,7 +286,7 @@ export default function App() {
       active = false;
       unsubscribe();
     };
-  }, [authReady]);
+  }, [authReady, authUser, isEmailVerified]);
 
   const uniqueLocations = useMemo(
     () =>
@@ -294,24 +335,40 @@ export default function App() {
     downloadEquipmentCsv(filteredList);
   }, [filteredList]);
 
+  const handleGateGoogleSignIn = useCallback(async () => {
+    setAuthGateError('');
+    setAuthBusy(true);
+    try {
+      await signInWithPopup(auth, googleProvider);
+    } catch (error) {
+      setAuthGateError(formatAuthError(error));
+    } finally {
+      setAuthBusy(false);
+    }
+  }, []);
+
   const handleSignInGoogle = useCallback(async () => {
     setCloudAuthError('');
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (error) {
-      setCloudAuthError(
-        error instanceof Error
-          ? error.message
-          : 'Google sign-in was cancelled or blocked.'
-      );
+      setCloudAuthError(formatAuthError(error));
     }
   }, []);
 
   const handleSignOutGoogle = useCallback(async () => {
     setCloudAuthError('');
+    setAuthGateError('');
     try {
       await signOut(auth);
+      setIsAdminUnlocked(false);
       setIsCloudAdmin(false);
+      setIsEmailVerified(false);
+      setSelectedItem(null);
+      setEditingIndex(null);
+      setDeletingIndex(null);
+      cloudDocsMapRef.current = new Map();
+      setCloudRecordCount(0);
     } catch (error) {
       setCloudAuthError(
         error instanceof Error ? error.message : 'Unable to sign out right now.'
@@ -427,15 +484,78 @@ export default function App() {
     [importedMeta]
   );
 
-  const handleSaveEdit = useCallback(
-    async (updated: EquipmentRecord) => {
-      if (!isAdminUnlocked || editingIndex === null) return;
+  const createDraftRecord = useMemo<EquipmentRecord>(() => {
+    let maxSl = 0;
+    for (const r of records) {
+      const parsed = Number.parseInt(r.sl, 10);
+      if (!Number.isNaN(parsed) && parsed > maxSl) {
+        maxSl = parsed;
+      }
+    }
+    return {
+      sl: String(maxSl + 1),
+      no: '',
+      desc: '',
+      loc: '',
+      tpi: null,
+      mpi: null,
+      c1: null,
+      c2: null,
+      qr: '',
+      link: '',
+    };
+  }, [records]);
+
+  const handleSaveRecord = useCallback(
+    async (savedRecord: EquipmentRecord) => {
+      if (!isAdminUnlocked) return;
+
+      if (isAddingRecord) {
+        const next = [...records, savedRecord];
+        setRecords(next);
+        setIsAddingRecord(false);
+        await persistRecords(next).catch(() => undefined);
+
+        if (isCloudAdmin && authUser) {
+          try {
+            await saveSingleEquipmentToFirestore(
+              savedRecord,
+              savedRecord,
+              cloudDocsMapRef.current,
+              next,
+              activeFileNameRef.current,
+              authUser.uid,
+              cloudMetaExistsRef.current
+            );
+            setImportNotice({
+              type: 'success',
+              message: `Added "${savedRecord.no}" live across all devices.`,
+            });
+          } catch (error) {
+            setImportNotice({
+              type: 'error',
+              message:
+                error instanceof Error
+                  ? error.message
+                  : `Saved "${savedRecord.no}" locally, but cloud sync failed.`,
+            });
+          }
+        } else {
+          setImportNotice({
+            type: 'success',
+            message: `Added "${savedRecord.no}" locally. Sign in with Google Admin under Security Key to publish live.`,
+          });
+        }
+        return;
+      }
+
+      if (editingIndex === null) return;
       const previous = records[editingIndex];
-      const next = records.map((r, idx) => (idx === editingIndex ? updated : r));
+      const next = records.map((r, idx) => (idx === editingIndex ? savedRecord : r));
       setRecords(next);
       setEditingIndex(null);
       if (selectedItem && previous === selectedItem) {
-        setSelectedItem(updated);
+        setSelectedItem(savedRecord);
       }
       await persistRecords(next).catch(() => undefined);
 
@@ -443,7 +563,7 @@ export default function App() {
         try {
           await saveSingleEquipmentToFirestore(
             previous,
-            updated,
+            savedRecord,
             cloudDocsMapRef.current,
             next,
             activeFileNameRef.current,
@@ -452,7 +572,7 @@ export default function App() {
           );
           setImportNotice({
             type: 'success',
-            message: `Updated "${updated.no}" live across all devices.`,
+            message: `Updated "${savedRecord.no}" live across all devices.`,
           });
         } catch (error) {
           setImportNotice({
@@ -460,17 +580,26 @@ export default function App() {
             message:
               error instanceof Error
                 ? error.message
-                : `Saved "${updated.no}" locally, but cloud sync failed.`,
+                : `Saved "${savedRecord.no}" locally, but cloud sync failed.`,
           });
         }
       } else {
         setImportNotice({
           type: 'success',
-          message: `Updated "${updated.no}" locally. Sign in with Google Admin under Security Key to publish live.`,
+          message: `Updated "${savedRecord.no}" locally. Sign in with Google Admin under Security Key to publish live.`,
         });
       }
     },
-    [isAdminUnlocked, isCloudAdmin, authUser, editingIndex, records, selectedItem, persistRecords]
+    [
+      isAdminUnlocked,
+      isAddingRecord,
+      isCloudAdmin,
+      authUser,
+      editingIndex,
+      records,
+      selectedItem,
+      persistRecords,
+    ]
   );
 
   const handleConfirmDelete = useCallback(async () => {
@@ -514,6 +643,32 @@ export default function App() {
       }
     }
   }, [isAdminUnlocked, isCloudAdmin, authUser, deletingIndex, records, selectedItem, persistRecords]);
+
+  if (!authReady) {
+    return (
+      <div className="min-h-screen bg-[#eef6f0] flex items-center justify-center p-6">
+        <div className="bg-white rounded-2xl shadow-[0_10px_30px_rgba(10,92,22,0.12)] border border-[#cfe3d5] px-6 py-5 text-center space-y-2">
+          <p className="m-0 text-base font-bold text-[#0a5c16]">
+            GHALA PLANT WORKSHOP CERTIFICATES
+          </p>
+          <p className="m-0 text-sm text-[#506357]">Checking verified workshop session…</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!authUser || !isEmailVerified) {
+    return (
+      <>
+        <AuthGate
+          authError={authGateError}
+          isBusy={authBusy}
+          onGoogleSignIn={handleGateGoogleSignIn}
+        />
+        <OfflineIndicator />
+      </>
+    );
+  }
 
   return (
     <>
@@ -564,6 +719,11 @@ export default function App() {
             onReset={handleReset}
             onDownloadCsv={handleDownloadCsv}
             onImportFile={handleImportFile}
+            onAddEquipment={() => {
+              if (!isAdminUnlocked) return;
+              setEditingIndex(null);
+              setIsAddingRecord(true);
+            }}
             onDismissNotice={() => setImportNotice(null)}
           />
 
@@ -572,7 +732,10 @@ export default function App() {
             isAdminUnlocked={isAdminUnlocked}
             onSelect={(entry) => setSelectedItem(entry.item)}
             onEdit={(entry) => {
-              if (isAdminUnlocked) setEditingIndex(entry.index);
+              if (isAdminUnlocked) {
+                setIsAddingRecord(false);
+                setEditingIndex(entry.index);
+              }
             }}
             onDelete={(entry) => {
               if (isAdminUnlocked) setDeletingIndex(entry.index);
@@ -590,9 +753,23 @@ export default function App() {
       />
 
       <EquipmentEditModal
-        item={isAdminUnlocked && editingIndex !== null ? records[editingIndex] ?? null : null}
-        onSave={handleSaveEdit}
-        onClose={() => setEditingIndex(null)}
+        item={
+          isAdminUnlocked
+            ? isAddingRecord
+              ? createDraftRecord
+              : editingIndex !== null
+                ? records[editingIndex] ?? null
+                : null
+            : null
+        }
+        mode={isAddingRecord ? 'create' : 'edit'}
+        existingLocations={uniqueLocations}
+        existingEqptNos={records.map((r) => r.no)}
+        onSave={handleSaveRecord}
+        onClose={() => {
+          setIsAddingRecord(false);
+          setEditingIndex(null);
+        }}
       />
 
       <DeleteConfirmModal

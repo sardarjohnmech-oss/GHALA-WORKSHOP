@@ -32,7 +32,7 @@ export function HeaderHero({
               aria-label={isAdminUnlocked ? 'Security key settings' : 'Security Key'}
               title={
                 isAdminUnlocked
-                  ? 'Security Key unlocked — manage key'
+                  ? 'Security Key unlocked — manage cloud sync'
                   : 'Click and enter Security Key to unlock Import, Edit & Delete'
               }
               className={`inline-flex items-center gap-1.5 text-[0.84rem] font-semibold cursor-pointer px-3 py-2 rounded-lg border transition-colors ${

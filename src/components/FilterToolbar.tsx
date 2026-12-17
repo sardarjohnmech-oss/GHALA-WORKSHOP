@@ -1,4 +1,4 @@
-import { FileSpreadsheet, Upload } from 'lucide-react';
+import { FileSpreadsheet, Plus, Upload } from 'lucide-react';
 import { useRef } from 'react';
 import type {
   CertKey,
@@ -35,6 +35,7 @@ interface FilterToolbarProps {
   onReset: () => void;
   onDownloadCsv: () => void;
   onImportFile: (file: File) => void;
+  onAddEquipment: () => void;
   onDismissNotice: () => void;
 }
 
@@ -54,6 +55,7 @@ export function FilterToolbar({
   onReset,
   onDownloadCsv,
   onImportFile,
+  onAddEquipment,
   onDismissNotice,
 }: FilterToolbarProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -186,6 +188,15 @@ export function FilterToolbar({
         <div className="flex flex-wrap items-center gap-2.5">
           {isAdminUnlocked && (
             <>
+              <button
+                type="button"
+                onClick={onAddEquipment}
+                className="inline-flex items-center gap-1.5 font-semibold cursor-pointer bg-white hover:bg-[#eef6f0] text-[#108820] px-4 py-2.5 rounded-lg border-2 border-[#108820] transition-colors shrink-0"
+              >
+                <Plus className="w-4 h-4 shrink-0" aria-hidden="true" />
+                Add equipment
+              </button>
+
               <input
                 ref={fileInputRef}
                 type="file"

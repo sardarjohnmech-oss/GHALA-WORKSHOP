@@ -92,8 +92,8 @@ service cloud.firestore {
     }
 
     match /equipment/{equipmentId} {
-      allow get: if isValidId(equipmentId) && (resource == null || existing().isPublic == true);
-      allow list: if existing().isPublic == true;
+      allow get: if isVerifiedUser() && isValidId(equipmentId) && (resource == null || existing().isPublic == true);
+      allow list: if isVerifiedUser() && existing().isPublic == true;
 
       allow create: if isAdmin() &&
         isValidId(equipmentId) &&
@@ -117,8 +117,8 @@ service cloud.firestore {
     }
 
     match /workshopMeta/{metaId} {
-      allow get: if isValidId(metaId) && (resource == null || existing().isPublic == true);
-      allow list: if existing().isPublic == true;
+      allow get: if isVerifiedUser() && isValidId(metaId) && (resource == null || existing().isPublic == true);
+      allow list: if isVerifiedUser() && existing().isPublic == true;
 
       allow create: if isAdmin() &&
         isValidId(metaId) &&

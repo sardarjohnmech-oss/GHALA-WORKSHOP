@@ -3,7 +3,7 @@
 ## 1. Data Invariants
 
 1. **Global Default Deny**: Any unmatched Firestore path is denied for both read and write.
-2. **Non-PII Public Workshop Catalog**: `/equipment/{equipmentId}` and `/workshopMeta/current` store only equipment tags, descriptions, workshop locations, expiry dates, QR images, and document URLs (zero user PII). Read (`get`, `list`) explicitly evaluates `existing().isPublic == true`.
+2. **Verified-User Read Catalog**: `/equipment/{equipmentId}` and `/workshopMeta/current` store only equipment tags, descriptions, workshop locations, expiry dates, QR images, and document URLs (zero user PII). Read (`get`, `list`) strictly requires `isVerifiedUser()` (`request.auth != null && request.auth.token.email_verified == true`) and explicitly evaluates `existing().isPublic == true`.
 3. **Verified Admin Writes Only**: Creating, updating, or deleting `/equipment/{equipmentId}` or `/workshopMeta/{metaId}` requires an authenticated user with `request.auth.token.email_verified == true` who passes `isAdmin()`.
 4. **Path Variable Hardening**: Every single-document `get`, `create`, `update`, and `delete` enforces `isValidId(...)` (`^[a-zA-Z0-9_-]+$`, `<= 128` chars) to block oversized or malformed document IDs.
 5. **Strict Schema & Size Enforcement**: Every incoming write validates exact key membership (`hasAll` + `hasOnly` on create; `affectedKeys().hasOnly(...)` on update), string `size()` caps, regex validation on dates and URLs, and server timestamp integrity (`request.time`).

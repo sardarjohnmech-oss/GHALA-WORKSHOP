@@ -144,6 +144,13 @@ export async function checkUserIsAdmin(user: User | null): Promise<boolean> {
     const snap = await getDoc(doc(db, 'admins', user.uid));
     return snap.exists() && snap.data()?.role === 'admin';
   } catch (error) {
+    const code =
+      typeof error === 'object' && error !== null && 'code' in error
+        ? String((error as { code?: unknown }).code || '')
+        : '';
+    if (code === 'unavailable') {
+      return false;
+    }
     handleFirestoreError(error, OperationType.GET, path);
   }
 }
